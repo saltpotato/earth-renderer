@@ -472,11 +472,23 @@ export class AiTextureEnricher {
       let blob;
 
       if (style.useEsrgan && this.esrganSupported) {
-        if (this.onStatus) this.onStatus(`Real-ESRGAN veredelt Z${zoom} in Originalauflösung…`);
-        const inBlob = await new Promise((resolve) => satCanvas.toBlob(resolve, 'image/png'));
-        if (!inBlob) throw new Error('Textur konnte nicht als PNG erstellt werden.');
-        ({ blob } = await postprocessPng(inBlob, { model: style.model }));
-        await this._persistBlob(cacheKey, blob);
+        if (this.onStatus) this.onStatus(`Real-ESRGAN veredelt Z${zoom}… (0s)`);
+        const tickTimer = setInterval(() => {
+          const s = Math.round((performance.now() - t0) / 1000);
+          if (this.onStatus) this.onStatus(`Real-ESRGAN veredelt Z${zoom}… (${s}s)`);
+        }, 1000);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 600000);
+        try {
+          if (this.onStatus) this.onStatus(`Real-ESRGAN veredelt Z${zoom} in Originalauflösung… (0s)`);
+          const inBlob = await new Promise((resolve) => satCanvas.toBlob(resolve, 'image/png'));
+          if (!inBlob) throw new Error('Textur konnte nicht als PNG erstellt werden.');
+          ({ blob } = await postprocessPng(inBlob, { model: style.model, signal: controller.signal }));
+          await this._persistBlob(cacheKey, blob);
+        } finally {
+          clearInterval(tickTimer);
+          clearTimeout(timeoutId);
+        }
       } else {
         const outCanvas = this._enhanceCanvasLocally(satCanvas, demCanvas, style);
         blob = await new Promise((resolve) => outCanvas.toBlob(resolve, 'image/png'));

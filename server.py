@@ -224,6 +224,8 @@ class TerraHandler(http.server.SimpleHTTPRequestHandler):
                             native.close()
                         os.replace(tmp_out, cache_path)
                 self._send_image(cache_path, cache_hit=hit)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
         except subprocess.TimeoutExpired:
             self._json_error(504, "Real-ESRGAN hat das Zeitlimit überschritten. Original-PNG ist weiterhin verfügbar.")
         except Exception:

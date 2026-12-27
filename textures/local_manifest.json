@@ -1,5 +1,5 @@
 {
-  "useLocal8k": false,
+  "useLocal8k": true,
   "day": "./textures/8k_earth_daymap.jpg",
   "night": "./textures/8k_earth_nightmap.jpg",
   "clouds": "./textures/8k_earth_clouds.jpg",
