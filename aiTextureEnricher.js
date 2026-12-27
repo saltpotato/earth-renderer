@@ -1,22 +1,21 @@
-// 100% Local, Zero-Install Satellite Texture Enhancer
+// Local satellite texture enhancement at the source resolution.
 // Dehazing + Multi-Scale Unsharp Mask + DEM-Guided Biome Detail Baking
 // 3-Tier Persistent Cache: RAM -> IndexedDB -> Local Disk (textures/ai_cache/ via server.py)
+import { postprocessPng } from './imagePostprocessor.js';
 
 const IDB_NAME = 'terra_local_enh_v1';
 const IDB_STORE = 'patches';
 
 export const ENHANCE_STYLES = {
   esrgan_fast: {
-    label: 'Real-ESRGAN Schnell (2x · ~2s)',
+    label: 'Real-ESRGAN Schnell (Originalauflösung)',
     useEsrgan: true,
     model: 'realesr-animevideov3-x2',
-    inputSize: 768,
   },
   esrgan: {
     label: 'Real-ESRGAN Ultra (4x · Detail)',
     useEsrgan: true,
     model: 'realesrgan-x4plus',
-    inputSize: 384,
   },
   sharp: {
     label: 'Klar & Scharf (Sofort · Dehaze)',
@@ -166,7 +165,7 @@ export class AiTextureEnricher {
       if (resp.ok) {
         const data = await resp.json();
         this.diskCacheSupported = true;
-        this.esrganSupported = Boolean(data.esrgan);
+        this.esrganSupported = Boolean(data.esrgan && data.preserveSize);
         this.diskFiles = new Set(data.files || []);
       }
     } catch {
@@ -192,7 +191,8 @@ export class AiTextureEnricher {
   }
 
   _makeKey(patchKey) {
-    return `loc_${this.styleId}:${patchKey}`;
+    // Do not reuse the old, downsampled 768/384px enhancement results.
+    return `native_v2_${this.styleId}:${patchKey}`;
   }
 
   getCached(patchKey) {
@@ -267,7 +267,7 @@ export class AiTextureEnricher {
   async _persistBlob(cacheKey, blob) {
     await this.idb.set(cacheKey, blob);
     if (this.diskCacheSupported) {
-      const filename = sanitizeCacheFilename(cacheKey);
+      const filename = sanitizeCacheFilename(cacheKey, blob.type === 'image/png' ? 'png' : 'jpg');
       try {
         const resp = await fetch(`/api/ai-cache/${filename}`, {
           method: 'PUT',
@@ -305,28 +305,29 @@ export class AiTextureEnricher {
    * 4. Natural vibrance & filmic contrast
    */
   _enhanceCanvasLocally(satCanvas, demCanvas, style) {
-    const size = 1024;
+    const width = satCanvas.width;
+    const height = satCanvas.height;
     const outCanvas = document.createElement('canvas');
-    outCanvas.width = size;
-    outCanvas.height = size;
+    outCanvas.width = width;
+    outCanvas.height = height;
     const ctx = outCanvas.getContext('2d', { willReadFrequently: true });
-    ctx.drawImage(satCanvas, 0, 0, size, size);
-    const imgData = ctx.getImageData(0, 0, size, size);
+    ctx.drawImage(satCanvas, 0, 0, width, height);
+    const imgData = ctx.getImageData(0, 0, width, height);
     const src = imgData.data;
 
     // Sample matching DEM canvas for elevation & slope-aware enhancement
     let demData = null;
     if (demCanvas) {
       const dCanvas = document.createElement('canvas');
-      dCanvas.width = size;
-      dCanvas.height = size;
+      dCanvas.width = width;
+      dCanvas.height = height;
       const dCtx = dCanvas.getContext('2d', { willReadFrequently: true });
       dCtx.imageSmoothingEnabled = false;
-      dCtx.drawImage(demCanvas, 0, 0, size, size);
-      demData = dCtx.getImageData(0, 0, size, size).data;
+      dCtx.drawImage(demCanvas, 0, 0, width, height);
+      demData = dCtx.getImageData(0, 0, width, height).data;
     }
 
-    const total = size * size;
+    const total = width * height;
     const lum = new Float32Array(total);
     for (let i = 0; i < total; i++) {
       const o = i * 4;
@@ -336,24 +337,24 @@ export class AiTextureEnricher {
     // Fast separable 5-tap blur for local unsharp mask
     const blurH = new Float32Array(total);
     const blur = new Float32Array(total);
-    for (let y = 0; y < size; y++) {
-      const row = y * size;
-      for (let x = 0; x < size; x++) {
+    for (let y = 0; y < height; y++) {
+      const row = y * width;
+      for (let x = 0; x < width; x++) {
         const xm2 = x > 1 ? x - 2 : 0;
         const xm1 = x > 0 ? x - 1 : 0;
-        const xp1 = x < size - 1 ? x + 1 : size - 1;
-        const xp2 = x < size - 2 ? x + 2 : size - 1;
+        const xp1 = x < width - 1 ? x + 1 : width - 1;
+        const xp2 = x < width - 2 ? x + 2 : width - 1;
         blurH[row + x] =
           (lum[row + xm2] + 2 * lum[row + xm1] + 4 * lum[row + x] + 2 * lum[row + xp1] + lum[row + xp2]) * 0.1;
       }
     }
-    for (let y = 0; y < size; y++) {
-      const ym2 = (y > 1 ? y - 2 : 0) * size;
-      const ym1 = (y > 0 ? y - 1 : 0) * size;
-      const y0 = y * size;
-      const yp1 = (y < size - 1 ? y + 1 : size - 1) * size;
-      const yp2 = (y < size - 2 ? y + 2 : size - 1) * size;
-      for (let x = 0; x < size; x++) {
+    for (let y = 0; y < height; y++) {
+      const ym2 = (y > 1 ? y - 2 : 0) * width;
+      const ym1 = (y > 0 ? y - 1 : 0) * width;
+      const y0 = y * width;
+      const yp1 = (y < height - 1 ? y + 1 : height - 1) * width;
+      const yp2 = (y < height - 2 ? y + 2 : height - 1) * width;
+      for (let x = 0; x < width; x++) {
         blur[y0 + x] =
           (blurH[ym2 + x] + 2 * blurH[ym1 + x] + 4 * blurH[y0 + x] + 2 * blurH[yp1 + x] + blurH[yp2 + x]) * 0.1;
       }
@@ -361,9 +362,9 @@ export class AiTextureEnricher {
 
     const { dehaze, sharpen, vibrance, microDetail, contrast } = style;
 
-    for (let y = 0; y < size; y++) {
-      const row = y * size;
-      for (let x = 0; x < size; x++) {
+    for (let y = 0; y < height; y++) {
+      const row = y * width;
+      for (let x = 0; x < width; x++) {
         const idx = row + x;
         const o = idx * 4;
         let r = src[o];
@@ -391,8 +392,8 @@ export class AiTextureEnricher {
           let slope = 0;
           if (demData) {
             elevM = demData[o] * 256 + demData[o + 1] - 32768;
-            const oR = (row + (x < size - 1 ? x + 1 : x)) * 4;
-            const oD = ((y < size - 1 ? y + 1 : y) * size + x) * 4;
+            const oR = (row + (x < width - 1 ? x + 1 : x)) * 4;
+            const oD = ((y < height - 1 ? y + 1 : y) * width + x) * 4;
             const eR = demData[oR] * 256 + demData[oR + 1] - 32768;
             const eD = demData[oD] * 256 + demData[oD + 1] - 32768;
             slope = Math.min(1, (Math.abs(eR - elevM) + Math.abs(eD - elevM)) / 90);
@@ -435,17 +436,24 @@ export class AiTextureEnricher {
     return outCanvas;
   }
 
-  async _canvasToJpegBlob(srcCanvas, targetSize = 512) {
+  _copyCanvas(srcCanvas) {
     const tmp = document.createElement('canvas');
-    tmp.width = targetSize;
-    tmp.height = targetSize;
+    tmp.width = srcCanvas.width;
+    tmp.height = srcCanvas.height;
     const ctx = tmp.getContext('2d');
-    ctx.drawImage(srcCanvas, 0, 0, targetSize, targetSize);
-    return new Promise((resolve) => tmp.toBlob(resolve, 'image/jpeg', 0.92));
+    ctx.drawImage(srcCanvas, 0, 0);
+    return tmp;
   }
 
   async enrichPatch({ patchKey, satCanvas, demCanvas, zoom }) {
+    const selectedStyle = ENHANCE_STYLES[this.styleId] || ENHANCE_STYLES.natgeo;
+    if (selectedStyle.useEsrgan && !this.esrganSupported) {
+      throw new Error('Real-ESRGAN mit Pillow ist nicht verfügbar. Bitte einen lokalen Filter wählen.');
+    }
     const cacheKey = this._makeKey(patchKey);
+    // The streamer reuses its canvases. Capture their pixels before the first await.
+    satCanvas = this._copyCanvas(satCanvas);
+    demCanvas = demCanvas ? this._copyCanvas(demCanvas) : null;
     const cached = await this.getCachedAsync(patchKey);
     if (cached) {
       if (this.onStatus) this.onStatus(`✦ Aus lokalem Cache geladen (Z${zoom})`);
@@ -460,31 +468,19 @@ export class AiTextureEnricher {
     this.isBusy = true;
     const t0 = performance.now();
     try {
-      const style = ENHANCE_STYLES[this.styleId] || ENHANCE_STYLES.natgeo;
+      const style = selectedStyle;
       let blob;
 
       if (style.useEsrgan && this.esrganSupported) {
-        if (this.onStatus) this.onStatus(`Real-ESRGAN (M1 GPU) veredelt Z${zoom}…`);
-        const inBlob = await this._canvasToJpegBlob(satCanvas, style.inputSize || 768);
-        const filename = sanitizeCacheFilename(cacheKey, 'jpg');
-        const resp = await fetch(
-          `/api/ai-upscale?key=${encodeURIComponent(filename)}&model=${encodeURIComponent(style.model)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'image/jpeg' },
-            body: inBlob,
-          }
-        );
-        if (!resp.ok) {
-          throw new Error(`Real-ESRGAN HTTP ${resp.status}`);
-        }
-        blob = await resp.blob();
-        this.diskFiles.add(filename);
-        await this.idb.set(cacheKey, blob);
-        await this._refreshCacheStats();
+        if (this.onStatus) this.onStatus(`Real-ESRGAN veredelt Z${zoom} in Originalauflösung…`);
+        const inBlob = await new Promise((resolve) => satCanvas.toBlob(resolve, 'image/png'));
+        if (!inBlob) throw new Error('Textur konnte nicht als PNG erstellt werden.');
+        ({ blob } = await postprocessPng(inBlob, { model: style.model }));
+        await this._persistBlob(cacheKey, blob);
       } else {
         const outCanvas = this._enhanceCanvasLocally(satCanvas, demCanvas, style);
-        blob = await new Promise((resolve) => outCanvas.toBlob(resolve, 'image/jpeg', 0.90));
+        blob = await new Promise((resolve) => outCanvas.toBlob(resolve, 'image/png'));
+        if (!blob) throw new Error('Textur konnte nicht als PNG erstellt werden.');
         await this._persistBlob(cacheKey, blob);
       }
 

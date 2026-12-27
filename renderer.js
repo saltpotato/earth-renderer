@@ -2,6 +2,7 @@ import { fullscreenVert, earthRaytraceFrag, displayFrag } from './shaders.js';
 import { DynamicTileStreamer } from './tileStreamer.js';
 import { FlightAutopilot, offsetLatLon } from './flightAutopilot.js';
 import { AiTextureEnricher } from './aiTextureEnricher.js';
+import { downloadPng } from './imagePostprocessor.js';
 
 const CDN_TEXTURES = {
   day: [
@@ -197,6 +198,7 @@ export class EarthRaytracer {
     this.onTileStatusChange = null;
     this.tileStreamer = new DynamicTileStreamer(({ satCanvas, demCanvas, bounds, zoom }) => {
       const patchKey = `${zoom}:${bounds[0]}:${bounds[1]}`;
+      const styleId = this.aiEnricher.styleId;
       this.currentPatchKey = patchKey;
       this._uploadTexture(this.textures.tileDem, demCanvas, true, false);
 
@@ -216,7 +218,7 @@ export class EarthRaytracer {
       if (this.onAiTextureChange) this.onAiTextureChange({ active: false, hasAi: false });
 
       this.aiEnricher.getCachedAsync(patchKey).then((persistedAi) => {
-        if (this.currentPatchKey !== patchKey) return;
+        if (this.currentPatchKey !== patchKey || this.mode !== 'live' || this.aiEnricher.styleId !== styleId) return;
         if (persistedAi) {
           this._uploadTexture(this.textures.tileSat, persistedAi, true, true);
           this.showingAiTexture = true;
@@ -962,6 +964,7 @@ export class EarthRaytracer {
     const { latDeg, lonDeg } = this.getCameraLatLon();
     const patchKey = this.currentPatchKey;
     const zoom = this.tileStreamer.activeZoom;
+    const styleId = this.aiEnricher.styleId;
 
     const img = await this.aiEnricher.enrichPatch({
       patchKey,
@@ -972,7 +975,7 @@ export class EarthRaytracer {
       zoom,
     });
 
-    if (img && this.currentPatchKey === patchKey) {
+    if (img && this.currentPatchKey === patchKey && this.mode === 'live' && this.aiEnricher.styleId === styleId) {
       this._uploadTexture(this.textures.tileSat, img, true, true);
       this.showingAiTexture = true;
       if (this.onAiTextureChange) {
@@ -1288,10 +1291,11 @@ export class EarthRaytracer {
     this.resize();
   }
 
-  exportPng() {
+  capturePng() {
     const gl = this.gl;
     const w = this.accumWidth;
     const h = this.accumHeight;
+    const spp = this.renderCurrentSpp;
 
     const outTex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, outTex);
@@ -1315,14 +1319,18 @@ export class EarthRaytracer {
     gl.deleteFramebuffer(outFbo);
     gl.deleteTexture(outTex);
 
-    outCanvas.toBlob((blob) => {
-      if (!blob) return;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `terra-raytrace-${w}x${h}-${this.renderCurrentSpp}spp.png`;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 5000);
-    }, 'image/png');
+    return new Promise((resolve, reject) => outCanvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error('PNG konnte nicht erstellt werden.'));
+        return;
+      }
+      resolve({ blob, width: w, height: h, spp });
+    }, 'image/png'));
+  }
+
+  async exportPng() {
+    const { blob, width, height, spp } = await this.capturePng();
+    downloadPng(blob, `terra-raytrace-${width}x${height}-${spp}spp.png`);
   }
 }
+
