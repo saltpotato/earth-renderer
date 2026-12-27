@@ -3,8 +3,11 @@
 .env.*
 *.log
 tools/
+__pycache__/
+.venv/
 textures/*.jpg
 textures/*.png
 textures/*.tif
 textures/ai_cache/
 !textures/.gitkeep
+

@@ -48,7 +48,8 @@
           <span id="render-time-text" class="mono">0.0s</span>
         </div>
         <div class="render-actions">
-          <button id="btn-download" class="btn btn-success hidden">PNG speichern</button>
+          <button id="btn-download" class="btn btn-success hidden">Original-PNG speichern</button>
+          <button id="btn-download-enhanced" class="btn btn-success hidden" title="Nachbearbeitung in Originalauflösung; das Original bleibt erhalten">KI-PNG speichern</button>
           <button id="btn-download-video" class="btn btn-success hidden">Video speichern</button>
           <button id="btn-back-live" class="btn btn-secondary hidden">Zurück zur Vorschau</button>
           <button id="btn-cancel-render" class="btn btn-danger">Abbrechen</button>
@@ -93,6 +94,7 @@
           <button id="btn-render" class="btn btn-primary btn-full">
             ✦ Raytrace Rendern
           </button>
+          <p class="hint">Nach dem Rendern: Original oder KI-Nachbearbeitung als PNG speichern. Beide behalten die gewählte Auflösung.</p>
         </section>
 
         <!-- Video Sequence Section -->
@@ -185,7 +187,7 @@
           <label class="field">
             <span>Modus</span>
             <select id="ai-style">
-              <option value="esrgan_fast" selected>Real-ESRGAN Schnell (2x · ~2s)</option>
+              <option value="esrgan_fast" selected>Real-ESRGAN Schnell (Originalauflösung)</option>
               <option value="esrgan">Real-ESRGAN Ultra (4x · Detail)</option>
               <option value="natgeo">National Geographic (Sofort · Dehaze)</option>
               <option value="sharp">Klar &amp; Scharf (Sofort · Dehaze)</option>
@@ -493,3 +495,4 @@
   <script type="module" src="main.js"></script>
 </body>
 </html>
+

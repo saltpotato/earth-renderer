@@ -1,5 +1,6 @@
 import { EarthRaytracer } from './renderer.js';
 import { AIRCRAFT_PROFILES, SCENIC_ROUTES } from './flightAutopilot.js';
+import { postprocessPng, downloadPng } from './imagePostprocessor.js';
 
 const PRESETS = {
   'europe-day': {
@@ -169,6 +170,16 @@ const pulseDot = renderBanner.querySelector('.pulse-dot');
 const btnRender = document.getElementById('btn-render');
 const btnRenderVideo = document.getElementById('btn-render-video');
 const btnDownload = document.getElementById('btn-download');
+const btnDownloadEnhanced = document.getElementById('btn-download-enhanced');
+let pngPostprocessController = null;
+
+function cancelPngPostprocess() {
+  pngPostprocessController?.abort();
+  pngPostprocessController = null;
+  btnDownloadEnhanced.disabled = false;
+  btnDownloadEnhanced.textContent = 'KI-PNG speichern';
+  btnDownloadEnhanced.classList.add('hidden');
+}
 const btnDownloadVideo = document.getElementById('btn-download-video');
 const btnBackLive = document.getElementById('btn-back-live');
 const btnCancelRender = document.getElementById('btn-cancel-render');
@@ -571,6 +582,7 @@ btnOpenPanel.addEventListener('click', () => {
 // Offline Still Raytrace Render Flow
 // ---------------------------------------------------------------------------
 function startRaytraceRender() {
+  cancelPngPostprocess();
   if (renderer.mode === 'video') renderer.returnToLive();
 
   const resVal = document.getElementById('render-res').value;
@@ -600,6 +612,7 @@ function startRaytraceRender() {
 // Animated 4K Video Sequence Render Flow
 // ---------------------------------------------------------------------------
 function startVideoSequenceRender() {
+  cancelPngPostprocess();
   if (renderer.mode !== 'live') renderer.returnToLive();
 
   const [w, h] = document.getElementById('video-res').value.split('x').map(Number);
@@ -639,6 +652,7 @@ function startVideoSequenceRender() {
 }
 
 function exitRenderView() {
+  cancelPngPostprocess();
   renderer.returnToLive();
   renderBanner.classList.add('hidden');
   statMode.textContent = 'LIVE VORSCHAU';
@@ -662,6 +676,7 @@ renderer.onRenderComplete = (w, h, spp, elapsed) => {
 
   btnCancelRender.classList.add('hidden');
   btnDownload.classList.remove('hidden');
+  btnDownloadEnhanced.classList.remove('hidden');
   btnBackLive.classList.remove('hidden');
 
   statMode.textContent = 'RENDER FERTIG';
@@ -693,7 +708,36 @@ btnRender.addEventListener('click', startRaytraceRender);
 btnRenderVideo.addEventListener('click', startVideoSequenceRender);
 btnCancelRender.addEventListener('click', exitRenderView);
 btnBackLive.addEventListener('click', exitRenderView);
-btnDownload.addEventListener('click', () => renderer.exportPng());
+btnDownload.addEventListener('click', () => {
+  renderer.exportPng().catch((error) => { renderStatusText.textContent = error.message; });
+});
+btnDownloadEnhanced.addEventListener('click', async () => {
+  if (pngPostprocessController || renderer.mode !== 'done') return;
+  const controller = new AbortController();
+  pngPostprocessController = controller;
+  btnDownloadEnhanced.disabled = true;
+  btnDownloadEnhanced.textContent = 'KI verarbeitet…';
+  const started = performance.now();
+  try {
+    // Snapshot before any network wait. No changes to the render or its textures.
+    const { blob, width, height, spp } = await renderer.capturePng();
+    if (controller.signal.aborted) return;
+    renderStatusText.textContent = `KI-Nachbearbeitung (${width}×${height})…`;
+    const result = await postprocessPng(blob, { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    downloadPng(result.blob, `terra-raytrace-${width}x${height}-${spp}spp-esrgan.png`);
+    const seconds = ((performance.now() - started) / 1000).toFixed(1);
+    renderStatusText.textContent = `KI-PNG fertig (${width}×${height} · ${seconds}s${result.cached ? ' · Cache' : ''})`;
+  } catch (error) {
+    if (!controller.signal.aborted) renderStatusText.textContent = error.message;
+  } finally {
+    if (pngPostprocessController === controller) {
+      pngPostprocessController = null;
+      btnDownloadEnhanced.disabled = false;
+      btnDownloadEnhanced.textContent = 'KI-PNG speichern';
+    }
+  }
+});
 btnDownloadVideo.addEventListener('click', () => renderer.downloadLastVideo());
 
 // ---------------------------------------------------------------------------
@@ -975,3 +1019,4 @@ renderer.loadDefaultTextures((msg) => {
   };
   requestAnimationFrame(loop);
 });
+

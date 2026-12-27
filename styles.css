@@ -214,6 +214,7 @@ html, body {
 
 .render-banner-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -222,6 +223,7 @@ html, body {
 
 .render-status-left {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   font-size: 12px;
@@ -249,6 +251,7 @@ html, body {
 
 .render-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -846,3 +849,4 @@ input[type="range"]::-webkit-slider-thumb {
   color: rgba(180, 198, 228, 0.65);
   pointer-events: none;
 }
+
